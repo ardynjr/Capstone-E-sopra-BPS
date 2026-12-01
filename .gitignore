@@ -1,0 +1,16 @@
+node_modules
+dist
+logs
+*.log
+.env
+.env.local
+.env.server
+.env.*.local
+.env.*.server
+backend/.env
+backend/.env.*
+backend/uploads/*.pdf
+!backend/uploads/.gitkeep
+backend_old_root/
+bug/
+*.pdf
