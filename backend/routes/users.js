@@ -1,10 +1,41 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const multer = require('multer');
 const { v4: uuidv4 } = require('uuid');
-const { User, ActivityLog } = require('../models');
+const { sequelize, User, ActivityLog } = require('../models');
 const { requireAuth, requireRole } = require('../middleware/auth');
+const {
+  buildUserImportTemplateBuffer,
+  parseAndValidateUserExcel,
+} = require('../services/userExcelService');
 
 const router = express.Router();
+
+const uploadExcel = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+});
+
+function handleExcelUpload(req, res, next) {
+  uploadExcel.single('file')(req, res, (err) => {
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(400).json({ detail: 'Ukuran file Excel maksimal 5MB.' });
+      }
+      return res.status(400).json({ detail: err.message || 'Gagal membaca file upload.' });
+    }
+    if (!req.file) {
+      return res.status(400).json({ detail: 'Pilih file Excel (.xlsx) terlebih dahulu.' });
+    }
+    const lowerName = String(req.file.originalname || '').toLowerCase();
+    if (!lowerName.endsWith('.xlsx')) {
+      return res.status(400).json({
+        detail: 'Format file harus .xlsx sesuai template resmi E-SOPRA.',
+      });
+    }
+    next();
+  });
+}
 
 const ALLOWED_ROLES = ['admin', 'kepala_bagian', 'ketua_tim', 'staf'];
 
@@ -189,6 +220,131 @@ router.post('/', requireAuth, requireRole(['admin', 'kepala_bagian']), async (re
     return res.status(500).json({ detail: err.message });
   }
 });
+
+// GET /api/users/import-template — unduh template Excel (.xlsx) komplit untuk tambah akun massal
+router.get('/import-template', requireAuth, requireRole(['admin', 'kepala_bagian']), async (req, res) => {
+  try {
+    const buffer = await buildUserImportTemplateBuffer();
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="template_import_akun_esopra.xlsx"'
+    );
+    return res.send(buffer);
+  } catch (err) {
+    console.error('❌ Generate Excel template error:', err);
+    return res.status(500).json({ detail: err.message || 'Gagal membuat template Excel.' });
+  }
+});
+
+// POST /api/users/import/preview — validasi & preview hasil isi Excel sebelum diimpor
+router.post(
+  '/import/preview',
+  requireAuth,
+  requireRole(['admin', 'kepala_bagian']),
+  handleExcelUpload,
+  async (req, res) => {
+    try {
+      const result = await parseAndValidateUserExcel(req.file.buffer, req.user.role);
+      const previewRows = result.rows.map(({ password, ...rest }) => ({
+        ...rest,
+        password_preview: rest.password_source === 'default' ? result.defaultPassword : 'Custom (tersimpan)',
+      }));
+
+      return res.json({
+        valid: result.valid,
+        detail: result.detail,
+        missingColumns: result.missingColumns,
+        defaultPassword: result.defaultPassword,
+        summary: result.summary,
+        rows: previewRows,
+      });
+    } catch (err) {
+      console.error('❌ Preview Excel import error:', err);
+      return res.status(400).json({
+        detail: 'File Excel tidak dapat dibaca. Pastikan memakai template resmi (.xlsx).',
+      });
+    }
+  }
+);
+
+// POST /api/users/import — import akun massal (TOLAK seluruh file jika ada baris tidak komplit/error)
+router.post(
+  '/import',
+  requireAuth,
+  requireRole(['admin', 'kepala_bagian']),
+  handleExcelUpload,
+  async (req, res) => {
+    try {
+      const result = await parseAndValidateUserExcel(req.file.buffer, req.user.role);
+
+      if (!result.valid) {
+        const previewRows = result.rows.map(({ password, ...rest }) => ({
+          ...rest,
+          password_preview: rest.password_source === 'default' ? result.defaultPassword : 'Custom',
+        }));
+        return res.status(400).json({
+          detail: result.detail || 'Template tidak komplit. Upload ditolak.',
+          validation: {
+            valid: false,
+            missingColumns: result.missingColumns,
+            summary: result.summary,
+            rows: previewRows,
+          },
+        });
+      }
+
+      // Hash password sekali per nilai password unik agar proses cepat
+      const hashCache = new Map();
+      for (const row of result.rows) {
+        if (!hashCache.has(row.password)) {
+          const salt = await bcrypt.genSalt(10);
+          hashCache.set(row.password, await bcrypt.hash(row.password, salt));
+        }
+      }
+
+      const createdUsers = await sequelize.transaction(async (t) => {
+        const inserted = [];
+        for (const row of result.rows) {
+          const user = await User.create(
+            {
+              id: uuidv4(),
+              email: row.email,
+              password_hash: hashCache.get(row.password),
+              full_name: row.full_name,
+              role: row.role,
+              department: row.department,
+              phone: row.phone,
+              is_active: row.is_active,
+              join_date: row.join_date,
+            },
+            { transaction: t }
+          );
+          inserted.push(sanitizeUser(user));
+        }
+        return inserted;
+      });
+
+      await logUserActivity(
+        req.user.id,
+        'BULK_IMPORT_USERS',
+        `${req.user.full_name} mengimpor ${createdUsers.length} akun anggota melalui Excel`
+      );
+
+      return res.status(201).json({
+        message: `${createdUsers.length} akun anggota berhasil diimpor dari Excel.`,
+        count: createdUsers.length,
+        users: createdUsers,
+      });
+    } catch (err) {
+      console.error('❌ Bulk Excel import error:', err);
+      return res.status(500).json({ detail: err.message || 'Gagal mengimpor akun dari Excel.' });
+    }
+  }
+);
 
 // GET /api/users/:id — detail user by ID
 router.get('/:id', requireAuth, async (req, res) => {

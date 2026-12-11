@@ -63,8 +63,10 @@ import {
   Eye,
   EyeOff,
   RefreshCw,
+  FileSpreadsheet,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ImportUsersExcelDialog } from "@/components/accounts/ImportUsersExcelDialog";
 import {
   getRoleBadgeClass,
   getRoleLabel,
@@ -143,11 +145,12 @@ export default function AccountManagement() {
   const [showResetPassword, setShowResetPassword] = useState(false);
   const [resettingPassword, setResettingPassword] = useState(false);
 
-  // Modal Konfirmasi Ubah Status & Hapus Akun
+  // Modal Konfirmasi Ubah Status, Hapus Akun, & Import Excel
   const [statusTarget, setStatusTarget] = useState<ManagedUser | null>(null);
   const [togglingStatus, setTogglingStatus] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ManagedUser | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [importExcelOpen, setImportExcelOpen] = useState(false);
 
   const getAuthHeaders = useCallback(() => {
     const token = AuthService.getToken();
@@ -475,7 +478,7 @@ export default function AccountManagement() {
               </p>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <Button
                 type="button"
                 variant="outline"
@@ -486,6 +489,16 @@ export default function AccountManagement() {
               >
                 <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
                 Refresh
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setImportExcelOpen(true)}
+                className="h-9 bg-white/90 dark:bg-slate-800/90 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 gap-1.5"
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                Import Excel
               </Button>
               <Button
                 type="button"
@@ -1216,6 +1229,24 @@ export default function AccountManagement() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Modal Import Akun Massal via Excel */}
+      <ImportUsersExcelDialog
+        open={importExcelOpen}
+        onOpenChange={setImportExcelOpen}
+        onImported={(createdUsers) => {
+          if (createdUsers.length > 0) {
+            setUsers((prev) => {
+              const merged = [...createdUsers, ...prev];
+              setPageCache("users_list", merged);
+              return merged;
+            });
+            notifyRealtimeUpdate("users_updated");
+          } else {
+            fetchUsers(true);
+          }
+        }}
+      />
     </div>
   );
 }
