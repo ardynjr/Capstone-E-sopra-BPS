@@ -70,6 +70,18 @@ export default function Sidebar({ activeMenu }: SidebarProps) {
     };
   }, []);
 
+  // Kunci scroll halaman utama saat drawer sidebar mobile terbuka
+  useEffect(() => {
+    if (mobileOpen) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [mobileOpen]);
+
   // Tutup sidebar otomatis saat berpindah halaman
   useEffect(() => {
     setMobileOpen(false);
@@ -221,7 +233,7 @@ export default function Sidebar({ activeMenu }: SidebarProps) {
       {/* 📱 Mobile Backdrop Overlay */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 lg:hidden transition-opacity duration-300"
+          className="fixed inset-0 bg-black/60 backdrop-blur-[2px] z-[55] lg:hidden transition-opacity duration-200"
           onClick={() => setMobileOpen(false)}
           aria-hidden="true"
         />
@@ -229,12 +241,14 @@ export default function Sidebar({ activeMenu }: SidebarProps) {
 
       <aside
         className={cn(
-          "fixed top-0 left-0 h-screen w-64 bg-white dark:bg-slate-950 shadow-2xl lg:shadow-lg border-r flex flex-col z-40 overflow-visible transition-all duration-300 ease-in-out",
+          "fixed top-0 left-0 h-[100dvh] lg:h-screen w-64 max-w-[82vw] bg-white dark:bg-[#090e18] shadow-2xl lg:shadow-lg border-r flex flex-col z-[60] lg:z-40 isolate overflow-visible transition-transform lg:transition-all duration-300 ease-in-out",
           toggleHovered
             ? "border-indigo-500/60 dark:border-indigo-500/50"
             : "border-gray-200 dark:border-slate-800",
           collapsed ? "lg:w-20" : "lg:w-64",
-          mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
+          mobileOpen
+            ? "translate-x-0 pointer-events-auto"
+            : "-translate-x-full pointer-events-none lg:pointer-events-auto lg:translate-x-0"
         )}
       >
         <div className="relative flex flex-col h-full w-full overflow-visible">

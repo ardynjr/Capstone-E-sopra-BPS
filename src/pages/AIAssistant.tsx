@@ -609,7 +609,7 @@ export default function AIAssistant() {
     <Card
       className={`flex flex-col border-slate-200/80 dark:border-slate-800 shadow-lg overflow-hidden ${
         isFullscreen
-          ? "fixed inset-2 md:inset-4 z-50 rounded-2xl shadow-2xl bg-white dark:bg-slate-900"
+          ? "fixed inset-2 md:inset-4 z-[60] rounded-2xl shadow-2xl bg-white dark:bg-slate-900"
           : "flex-1 min-w-0 min-h-0 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md"
       }`}
     >
@@ -1007,7 +1007,7 @@ export default function AIAssistant() {
 
           {isFullscreen && (
             <div
-              className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50"
+              className="fixed inset-0 bg-slate-900/60 backdrop-blur-[2px] z-[55]"
               onClick={() => setIsFullscreen(false)}
             />
           )}
